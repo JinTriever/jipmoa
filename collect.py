@@ -7,7 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 now = datetime.now(timezone(timedelta(hours=9)))
 today = now.date()
-key = unquote(os.getenv('DATA_GO_KR_KEY','').strip())
+raw_key = os.getenv('DATA_GO_KR_KEY','').strip()
+key = re.sub(r'[\s\ufeff\u200b]', '', unquote(raw_key.strip('"\'')))
+if key:
+    if not re.fullmatch(r'[a-zA-Z0-9_+/=-]+', key):
+        print('::warning::Invalid portal key format: check copied value')
+        key = ''
+    print('Portal key format check:', 'standard' if re.fullmatch(r'[a-fA-F0-9]{64}|[a-zA-Z0-9+/]{86}==',key) else 'check format')
+
 target = Path('data.js')
 prefix = 'window.feed='
 previous = json.loads(target.read_text()[len(prefix):]) if target.exists() else {}
@@ -16,12 +23,17 @@ ghbase = 'https://apply.gh.or.kr/sb/sr/'
 sh = 'https://housing.seoul.go.kr/site/main/sh/publicLease/list'
 ih = 'https://www.ih.co.kr/main/sale_lease/notice.jsp'
 
-def get(url,post=None):
+def get(url,post=None,header=False):
     args=['curl','-fsS','--connect-timeout','7','--max-time','20','--retry','1','--max-filesize','15000000']
     if post: args+=['-d',urlencode(post)]
     api=urlsplit(url).hostname in ('api.odcloud.kr','apis.data.go.kr')
     if urlsplit(url).hostname=='api.odcloud.kr':
-        args+=['-H','Authorization: Infuser '+key]
+        if header:
+            args+=['-H','Authorization: Infuser '+key]
+        else:
+            url+='&'+urlencode({'serviceKey':key})
+    if api:
+        args+=['--http1.1']
     if not api:
         args+=['-L','--proto-redir','=https']
     if api:
@@ -34,6 +46,8 @@ def get(url,post=None):
             reasons=['등록되지','인증키','승인','등록된','권한','트래픽','활용신청','인증 정보','필수','SERVICE_KEY_IS_NOT_REGISTERED','ACCESS_DENIED','LIMITED_NUMBER','Unauthorized','Forbidden','not found','Invalid','만료']
             reason=','.join(word for word in reasons if word.lower() in body.lower())
             print('API diagnostic',urlsplit(url).hostname,int(status),reason,flush=True)
+            if status=='401' and not header and urlsplit(url).hostname=='api.odcloud.kr' and '/getAPTLttot' in url:
+                return get(url.rsplit('&serviceKey=',1)[0],header=True)
             raise ValueError()
     return body
 
@@ -151,7 +165,7 @@ def applyhome(code,kind):
 
 def lhapi():
     for page in range(1,21):
-        q=urlencode(dict(serviceKey=key,PG_SZ=100,PAGE=page,PAN_NT_ST_DT=(today-timedelta(days=90)).strftime('%Y.%m.%d'),CLSG_DT=(today+timedelta(days=365)).strftime('%Y.%m.%d')))
+        q=urlencode(dict(ServiceKey=key,PG_SZ=100,PAGE=page,PAN_NT_ST_DT=(today-timedelta(days=90)).strftime('%Y.%m.%d'),CLSG_DT=(today+timedelta(days=365)).strftime('%Y.%m.%d')))
         data=json.loads(get('https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1?'+q))
         values=data[1]['dsList']
         for x in values:
