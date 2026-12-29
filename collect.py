@@ -1,13 +1,13 @@
 """Collect public housing notices. Dates and month boundaries use Korean time."""
 import os, re, json, html, subprocess, hashlib
 from datetime import datetime, date, timedelta, timezone
-from urllib.parse import urlencode, urlsplit, parse_qs
+from urllib.parse import unquote, urlencode, urlsplit, parse_qs
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 now = datetime.now(timezone(timedelta(hours=9)))
 today = now.date()
-key = os.getenv('DATA_GO_KR_KEY','').strip()
+key = unquote(os.getenv('DATA_GO_KR_KEY','').strip())
 target = Path('data.js')
 prefix = 'window.feed='
 previous = json.loads(target.read_text()[len(prefix):]) if target.exists() else {}
@@ -21,7 +21,18 @@ def get(url,post=None):
     if post: args+=['-d',urlencode(post)]
     if 'erviceKey=' not in url:
         args+=['-L','--proto-redir','=https']
-    return subprocess.run(args+[url],capture_output=True,check=True,timeout=80).stdout.decode('utf-8-sig')
+    if 'erviceKey=' in url:
+        args[1]='-sS'
+        args+=['-w','%{http_code}']
+    body=subprocess.run(args+[url],capture_output=True,check=True,timeout=80).stdout.decode('utf-8-sig')
+    if 'erviceKey=' in url:
+        body,status=body[:-3],body[-3:]
+        if status!='200' or not body.lstrip().startswith(('[','{')):
+            reasons=['등록되지','인증키','승인','등록된','권한','트래픽','활용신청','인증 정보','필수','SERVICE_KEY_IS_NOT_REGISTERED','ACCESS_DENIED','LIMITED_NUMBER','Unauthorized','Forbidden','not found','Invalid','만료']
+            reason=','.join(word for word in reasons if word.lower() in body.lower())
+            print('API diagnostic',urlsplit(url).hostname,int(status),reason,flush=True)
+            raise ValueError()
+    return body
 
 def clean(s):
     return ' '.join(html.unescape(re.sub(r'<[^>]*>',' ',s)).split())
@@ -170,5 +181,5 @@ with ThreadPoolExecutor(4) as pool:
     results=dict(zip(sources,pool.map(run,sources)))
 if not any(v['ok'] and v['rows'] for v in results.values()): raise SystemExit('No fresh results')
 payload=json.dumps(dict(time=now.isoformat(timespec='minutes'),api=bool(key),sources=results),ensure_ascii=False,separators=(',',':'))
-if key and key in payload: raise SystemExit('Invalid payload')
+if key and (key in payload or urlencode({'k':key})[2:] in payload): raise SystemExit('Invalid payload')
 target.write_text(prefix+payload)
