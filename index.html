@@ -96,7 +96,7 @@ document.addEventListener('visibilitychange',wedding)
 const stamp=s=>s?s.slice(0,16).replace('T',' '):'수집 이력 없음'
 el('stamp').textContent=stamp(feed.time)+' KST · 수집 시각'
 const bad=sourceList.filter(([,v])=>!v.ok)
-el('summary').textContent='수집 현황 · '+(sourceList.length-bad.length)+'/'+sourceList.length+' 정상'+(!feed.api?' · 공공데이터 API 미연결':bad.some(([s])=>s.includes('API')||s.startsWith('청약홈'))?' · API 오류 확인':' · API 연결')+(Date.now()-Date.parse(feed.time)>7200000?' · 갱신 지연':'')
+el('summary').textContent='수집 현황 · '+(sourceList.length-bad.length)+'/'+sourceList.length+' 정상'+(!feed.api?' · 공공데이터 API 미연결':(bad.some(([s])=>s.startsWith('청약홈'))?' · 청약홈 일부 오류':' · 청약홈 연결')+(feed.sources['LH API']?.ok?' · LH API 연결':' · LH API 오류'))+(Date.now()-Date.parse(feed.time)>7200000?' · 갱신 지연':'')
 function text(parent,tag,value,cls=''){const n=document.createElement(tag);n.className=cls;n.textContent=value;parent.append(n);return n}
 for(const [source,v] of sourceList){
  text(el('health'),'div',source+' · '+v.rows.length+'건 · '+(v.ok?'':'갱신 실패 · ')+stamp(v.time),v.ok?'':'warn')
@@ -126,6 +126,7 @@ likes=likes.map(id=>oldIds[id]?rows.find(r=>r.url.includes(oldIds[id]))?.id||id:
 function classify(r){
  const labels=r.kind+' '+r.title
  if(/민간임대|공공지원민간/.test(labels))return 2
+ if(r.source.startsWith('청약홈 아파트 청약')||r.source.startsWith('청약홈 오피스텔'))return 3
  if(/무순위|임의공급|취소후재|잔여세대|불법행위/.test(labels+r.note)&&!/임대/.test(labels))return 4
  if(/분양|청약|오피스텔|선착순/.test(labels)&&!/임대|행복주택/.test(labels))return 3
  return 1
