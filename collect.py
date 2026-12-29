@@ -19,13 +19,16 @@ ih = 'https://www.ih.co.kr/main/sale_lease/notice.jsp'
 def get(url,post=None):
     args=['curl','-fsS','--connect-timeout','7','--max-time','20','--retry','1','--max-filesize','15000000']
     if post: args+=['-d',urlencode(post)]
-    if 'erviceKey=' not in url:
+    api=urlsplit(url).hostname in ('api.odcloud.kr','apis.data.go.kr')
+    if urlsplit(url).hostname=='api.odcloud.kr':
+        args+=['-H','Authorization: Infuser '+key]
+    if not api:
         args+=['-L','--proto-redir','=https']
-    if 'erviceKey=' in url:
+    if api:
         args[1]='-sS'
         args+=['-w','%{http_code}']
     body=subprocess.run(args+[url],capture_output=True,check=True,timeout=80).stdout.decode('utf-8-sig')
-    if 'erviceKey=' in url:
+    if api:
         body,status=body[:-3],body[-3:]
         if status!='200' or not body.lstrip().startswith(('[','{')):
             reasons=['등록되지','인증키','승인','등록된','권한','트래픽','활용신청','인증 정보','필수','SERVICE_KEY_IS_NOT_REGISTERED','ACCESS_DENIED','LIMITED_NUMBER','Unauthorized','Forbidden','not found','Invalid','만료']
@@ -137,7 +140,7 @@ def schedule(month):
 
 def applyhome(code,kind):
     for page in range(1,31):
-        query=urlencode({'serviceKey':key,'page':page,'perPage':100,'cond[RCRIT_PBLANC_DE::GTE]':str(today-timedelta(days=120))})
+        query=urlencode({'page':page,'perPage':100,'cond[RCRIT_PBLANC_DE::GTE]':str(today-timedelta(days=120))})
         data=json.loads(get('https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/get'+code+'LttotPblancDetail?'+query))['data']
         for x in data:
             link=x.get('PBLANC_URL') or 'https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?'+urlencode({'houseManageNo':x['HOUSE_MANAGE_NO'],'pblancNo':x['PBLANC_NO']})
@@ -148,7 +151,7 @@ def applyhome(code,kind):
 
 def lhapi():
     for page in range(1,21):
-        q=urlencode(dict(ServiceKey=key,PG_SZ=100,PAGE=page,PAN_NT_ST_DT=(today-timedelta(days=90)).strftime('%Y.%m.%d'),CLSG_DT=(today+timedelta(days=365)).strftime('%Y.%m.%d')))
+        q=urlencode(dict(serviceKey=key,PG_SZ=100,PAGE=page,PAN_NT_ST_DT=(today-timedelta(days=90)).strftime('%Y.%m.%d'),CLSG_DT=(today+timedelta(days=365)).strftime('%Y.%m.%d')))
         data=json.loads(get('https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1?'+q))
         values=data[1]['dsList']
         for x in values:
