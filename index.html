@@ -29,9 +29,12 @@ let areas=read('jm.regions',defaults.slice()),likes=read('jm.likes',[]),tab=0,on
 function save(){try{localStorage.setItem('jm.regions',JSON.stringify(areas));localStorage.setItem('jm.likes',JSON.stringify(likes))}catch{el('saved').title='저장 불가 · 이번 화면에서만 유지됩니다'}render()}
 function btn(parent,label,fn,cls=''){let b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;parent.append(b);return b}
 function edit(){
+wide=false
 el('title').textContent='관심 지역 추가'
 el('body').innerHTML='<p>시·군·구 이름을 입력하세요. 전국 공고는 항상 포함됩니다.</p><form><input required maxlength="25" placeholder="예: 청주" aria-label="추가할 지역"><button class="cta">추가</button></form><div class="chips" id="options"></div><button id="reset">기본 5개 도시로 복원</button>'
-function add(s){s=s.trim().replace(/(특별자치시|광역시|특별시)$/,'').replace(/(.{2,})[시군]$/,'$1');if(!s)return;if(!areas.includes(s))areas.push(s);save();el('modal').close()}
+function add(s){
+only=false;scope=tab=0;el('type').value=el('search').value=''
+s=s.trim().replace(/(특별자치시|광역시|특별시)$/,'').replace(/(.{2,})[시군]$/,'$1');if(!s)return;if(!areas.includes(s))areas.push(s);save();el('modal').close()}
 el('body').querySelector('form').onsubmit=e=>{e.preventDefault();add(e.target[0].value)}
 for(let s of ['청주','공주','안성','오산','당진','예산','광주광역시','영광'])if(!areas.includes(s))btn(el('options'),s,()=>add(s))
 el('reset').onclick=()=>{areas=defaults.slice();save();el('modal').close()}
@@ -49,7 +52,7 @@ for(const [source,v] of sourceList){
  text(el('health'),'div',source+' · '+v.rows.length+'건 · '+(v.ok?'':'갱신 실패 · ')+stamp(v.time),v.ok?'':'warn')
  for(const x of v.rows){
   const r=all.get(x.id)
-  if(!r){all.set(x.id,{...x,source});continue}
+  if(!r){all.set(x.id,{...x,source,stale:!v.ok});continue}
   for(const field of ['posted','start','end','note','state'])if(!r[field]&&x[field])r[field]=x[field]
   if(!r.area.includes(x.area)&&x.area!=='지역 확인'&&r.area!=='전국')r.area+=' / '+x.area
   if(source.startsWith('집달력')&&!r.source.includes('집달력'))r.source+=' · 집달력'
@@ -67,6 +70,9 @@ for(const r of all.values()){
  cleaned.set(prev?key+r.id:key,r)
 }
 const rows=[...cleaned.values()]
+const oldIds={'19550':'2015122300019550','19551':'2015122300019551','19376':'2015122300019376','21199':'2015122300021199','20529':'2015122300020529'}
+likes=likes.map(id=>oldIds[id]?rows.find(r=>r.url.includes(oldIds[id]))?.id||id:id)
+
 function classify(r){
  const labels=r.kind+' '+r.title
  if(/민간임대|공공지원민간/.test(labels))return 2
@@ -99,7 +105,7 @@ function detail(r){
  text(b,'p','접수 '+(r.start||'시작일 확인')+' ~ '+(r.end||'마감일 확인'))
  if(r.note)text(b,'p',r.note.replaceAll(', 20',',\n20'),'note')
  text(b,'p',hint(r)+'\n특별공급·일반공급은 날짜가 다를 수 있습니다. 실제 접수 가능 여부는 원문이 기준입니다.','hint')
- text(b,'p','출처 · '+r.source)
+ text(b,'p','출처 · '+r.source+(r.stale?' · 이전 수집 자료':''))
  const link=text(b,'a','공고 상세 보기 ↗','cta')
  link.href=r.url;link.target='_blank';link.rel='noopener noreferrer'
  el('modal').showModal()
@@ -118,8 +124,8 @@ function render(){
  el('saved').setAttribute('aria-pressed',only);el('saved').textContent=(only?'♥':'♡')+' 관심 공고 '+likes.length
  const data=rows.filter(r=>{
   const location=r.area+' '+r.title
-  const matches=areas.some(v=>location.includes(v)&&!(v==='아산'&&location.replaceAll('아산시','아산').includes('아산병원')))
-  const broad=areas.some(v=>((['아산','천안','공주','당진','예산'].includes(v)&&/충남|충청남도/.test(location))||(['평택','안성','오산'].includes(v)&&/경기/.test(location)))&&/지역본부|지역 전체|전지역|광역모집/.test(location))
+  const matches=areas.some(v=>location.replaceAll('아산병원','').includes(v))
+  const broad=areas.some(v=>((['아산','천안','공주','당진','예산'].includes(v)&&/충남|충청남도/.test(location))||(['평택','안성','오산'].includes(v)&&/경기/.test(location)))&&/지역본부|지역 전체|전지역|광역모집|충남권|경기남부/.test(location))
   const content=location+' '+r.kind+' '+r.note+' '+r.source
   return (only?likes.includes(r.id):wide||matches||broad||r.area==='전국')&&(!scope||classify(r)===scope)&&content.includes(el('type').value)&&el('search').value.trim().split(/\s+/).every(w=>content.toLowerCase().includes(w.toLowerCase()))
  })
@@ -134,7 +140,7 @@ function render(){
   text(date,'em',st===3?'마감':st===1?'예정':st===2?'확인':!r.end?'접수 중':d?'D-'+d:'오늘',st===0?'':'past')
   text(date,'small',(st===1?r.start:r.end||r.posted).slice(5).replace('-','.'))
   const open=btn(row,'',()=>detail(r),'open')
-  text(open,'span',names[classify(r)]+' · '+r.area.split(' / ')[0].slice(0,28),'tag')
+  text(open,'span',(r.stale?'이전 자료 · ':'')+names[classify(r)]+' · '+r.area.split(' / ')[0].slice(0,28),'tag')
   text(open,'strong',r.title+' ›')
   text(open,'small',(r.start?r.start.slice(5)+' ~ '+(r.end.slice(5)||'미정')+' · ':r.end?'마감 '+r.end.slice(5)+' · ':'')+hint(r))
   const on=likes.includes(r.id)
@@ -145,7 +151,10 @@ function render(){
 }
 el('saved').onclick=()=>{only=!only;scope=tab=0;el('type').value=el('search').value='';render()}
 for(const id of ['search','type','sort'])el(id).oninput=()=>{limit=50;render()}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()})
+const loadedAt=Date.now()
+function refresh(){if(!document.hidden&&Date.now()-loadedAt>=3600000&&!el('modal').open)location.reload()}
+document.addEventListener('visibilitychange',refresh)
+setInterval(refresh,60000)
 render()
 </script>
 </html>

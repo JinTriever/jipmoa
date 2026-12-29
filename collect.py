@@ -17,7 +17,7 @@ sh = 'https://housing.seoul.go.kr/site/main/sh/publicLease/list'
 ih = 'https://www.ih.co.kr/main/sale_lease/notice.jsp'
 
 def get(url,post=None):
-    args=['curl','-fsS','--max-time','35','--retry','1','--max-filesize','15000000']
+    args=['curl','-fsS','--connect-timeout','7','--max-time','20','--retry','1','--max-filesize','15000000']
     if post: args+=['-d',urlencode(post)]
     if 'erviceKey=' not in url:
         args+=['-L','--proto-redir','=https']
@@ -65,13 +65,26 @@ def seoul():
         if link and len(c)>=6 and '발표' not in c[2]:
             yield notice(c[2],'서울',c[1],link[1],c[3],state=c[5])
 
-def incheon():
-    page=get(ih)
+def incheon(url):
+    page=get(url)
     if 'bbsMsgDetail.do' not in page: raise ValueError()
-    for link,t in re.findall('<a href="(/main/bbs/bbsMsgDetail.do[^"]*cate1=general[^"]*)"[^>]*>(.*?)</a>',page,re.S):
+    for link,t,posted in re.findall('<a href="(/main/bbs/bbsMsgDetail.do[^"]*cate1=[^"]*)"[^>]*>(.*?)</a>.*?title="작성일">([^<]+)',page,re.S):
         t=clean(t)
-        if '모집' in t and not re.search('상가|발표|결과|서류제출',t):
-            yield notice(t,'인천','임대','https://www.ih.co.kr'+link)
+        if '모집' in t and not re.search('상가|발표|결과|서류제출|사이트 안내',t):
+            yield notice(t,'인천','임대' if re.search('임대|임차|전세',t) else '분양','https://www.ih.co.kr'+link,posted)
+
+def chungnam():
+    base='https://apply.cndc.kr/sr2010/'
+    page=get(base+'list.do?key=2404080070')
+    if 'aptSeqNo' not in page: raise ValueError()
+    for card in page.split('<strong class="ti">')[1:]:
+        name=clean(card.split('</strong>')[0])
+        if re.search('상가|입점|상업시설|토지|근린생활시설',name): continue
+        args=re.search(r"goView\('(\d+)',\s*'(\d+)',\s*'(\d+)'",card)
+        if not args: raise ValueError()
+        data=dict(re.findall(r'<em class="bottom-tit">([^<]+)</em>\s*<span>([^<]*)</span>',card.split('</li>')[0]))
+        link=base+'view.do?key=2404080070&'+urlencode(dict(zip(['projectCd','aptSeqNo','regionAptCd'],args.groups())))
+        yield notice(name,data.get('지역','충남'),'충남개발공사 주택',link,data.get('게시일'),data.get('접수시작'),data.get('접수마감'))
 
 def youth():
     for page in range(1,4):
@@ -132,9 +145,9 @@ def lhapi():
             yield notice(x['PAN_NM'],x.get('CNP_CD_NM'),x.get('AIS_TP_CD_NM') or '임대',x['DTL_URL'],x.get('PAN_NT_ST_DT'),end=x.get('CLSG_DT'),state=x.get('PAN_SS',''))
         if len(values)<100: break
 
-sources={'LH 임대':lambda:lh('1026'),'LH 분양':lambda:lh('1027'),
+sources={'충남개발공사':chungnam,'LH 임대':lambda:lh('1026'),'LH 분양':lambda:lh('1027'),
          'LH 전세':lambda:lh('1026','&srchAisTpCd=17&srchUppAisTpCd=13&startDt='+str(today.year)+'0101&endDt='+str(today.year)+'1231'),
-         'GH 임대':lambda:gh('7150'),'GH 매입':lambda:gh('7155'),'서울 청년안심주택':youth,'SH':seoul,'iH':incheon}
+         'GH 임대':lambda:gh('7150'),'GH 매입':lambda:gh('7155'),'서울 청년안심주택':youth,'SH':seoul,'iH':lambda:incheon(ih),'iH 주택':lambda:incheon('https://www.ih.co.kr/main/sale_lease/board/house_notice.jsp')}
 for dt in [today,today.replace(day=1)+timedelta(days=32)]:
     month=str(dt)[:7]
     sources['집달력 '+month]=lambda m=month:schedule(m)
@@ -150,7 +163,7 @@ def run(name):
         print(name,len(rows),flush=True)
         return dict(ok=True,time=now.isoformat(timespec='minutes'),rows=rows)
     except Exception as e:
-        print('::warning::',name,type(e).__name__,flush=True)
+        print('::warning::'+name+' '+type(e).__name__+' '+str(getattr(e,'returncode','')),flush=True)
         return dict(previous.get('sources',{}).get(name,dict(rows=[])),ok=False)
 
 with ThreadPoolExecutor(4) as pool:
